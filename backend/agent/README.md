@@ -13,3 +13,27 @@ Create a landing page for Acme; page: Pricing; section: Benefits; primary: #1234
 `Orchestrator(generator=None, interpreter=None)` accepts a callable interpreter returning a spec. It validates that output, generates a plan with one write task per file, and reconstructs each spec from the task prompt without in-memory state. It accepts legacy prompts and the previous encoded-spec prompt format. The executor performs and verifies writes; the agent does not access the filesystem, database, shell, or network.
 
 The API currently truncates task prompts to 500 characters. Custom specs are stored as compressed changes from the starter; plans that still exceed the limit are rejected before tasks are created. Supporting arbitrary valid large specs requires an agreed task payload or persistence contract with Oğuz; this module does not change storage or shared interfaces.
+
+## Gemini interpreter
+
+Install the backend dependencies from the repository root with
+`python -m pip install -r backend/requirements.txt`. Set your own Gemini key
+in the terminal that launches Python. For Windows Command Prompt:
+
+```cmd
+set "GEMINI_API_KEY=YOUR_NEW_KEY"
+```
+
+Use your local terminal for the actual key. Commit only placeholders.
+`GEMINI_MODEL` optionally overrides the default `gemini-3.1-flash-lite`.
+
+Run an interpreter-only smoke test from the repository root:
+
+```cmd
+python -c "from backend.agent.gemini_provider import build_gemini_interpreter; parse = build_gemini_interpreter(); print(parse('Build a single-page portfolio called Luna with gallery and contact sections and a dark blue theme.'))"
+```
+
+The smoke test prints a validated website spec. The Gemini flow supports one
+page with multiple sections. The app integration can inject
+`build_gemini_interpreter()` into `Orchestrator(interpreter=...)`. The current
+application wiring still uses the rule-based interpreter.

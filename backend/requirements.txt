@@ -1,3 +1,4 @@
 fastapi>=0.104,<1
 pydantic>=2.5,<3
 uvicorn>=0.24
+google-genai>=1,<3
