@@ -109,6 +109,17 @@ class TaskRunner:
         )
         return result
 
+    def _next_action(self, task: TaskOut, last_result: Optional[ExecutionResult]):
+        """Ask the agent, handing it the task's stored spec when there is one.
+
+        Tasks without one (Sprint 4 records, plain agents) are read from their prompt.
+        """
+        get_spec = getattr(self._storage, "get_task_spec", None)
+        spec = get_spec(task.id) if get_spec is not None else None
+        if spec is None:
+            return self._agent.next_action(task, last_result)
+        return self._agent.next_action(task, last_result, spec=spec)
+
     def _run_task(
         self, project_id: int, task: TaskOut, last_result: Optional[ExecutionResult]
     ) -> _Outcome:
@@ -130,7 +141,7 @@ class TaskRunner:
                 return self._fail(task)
 
             try:
-                raw = self._agent.next_action(task, last_result)
+                raw = self._next_action(task, last_result)
                 action = None if raw is None else AgentAction.model_validate(raw)
             except Exception:
                 logger.exception("agent produced no usable action for task %s", task.id)

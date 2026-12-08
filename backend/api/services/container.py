@@ -34,7 +34,21 @@ def _default_agent(settings: Settings) -> AgentPort:
     if settings.agent_impl:
         return load_object(settings.agent_impl)()
     generator = (load_object(settings.generator_impl) if settings.generator_impl else WebsiteGenerator)()
-    return Orchestrator(generator)
+    return Orchestrator(generator, interpreter=_interpreter(settings))
+
+
+def _interpreter(settings: Settings):
+    """None keeps the orchestrator's offline interpreter."""
+    if not settings.llm_provider:
+        return None
+    if settings.llm_provider != "gemini":
+        raise ValueError("LLM_PROVIDER must be empty or 'gemini', got %r" % settings.llm_provider)
+    from backend.agent.gemini_provider import build_gemini_interpreter
+
+    # Gemini rejects network deadlines under 10 seconds.
+    return build_gemini_interpreter(
+        timeout_ms=max(10, settings.provider_timeout_seconds) * 1000
+    )
 
 
 @dataclass

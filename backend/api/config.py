@@ -37,6 +37,9 @@ class Settings:
     # Optional "package.module:Name" overrides for the agent and the site generator.
     agent_impl: Optional[str] = None
     generator_impl: Optional[str] = None
+    # "" uses the offline deterministic interpreter; "gemini" calls the real provider.
+    llm_provider: str = ""
+    provider_timeout_seconds: int = 20  # upper bound on planning one chat request
     # Origins allowed to call the API from a browser (Vite dev server by default).
     cors_origins: Tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
@@ -69,6 +72,10 @@ class Settings:
             workspace_root=Path(workspace) if workspace else defaults.workspace_root,
             agent_impl=os.environ.get("AGENT_IMPL") or None,
             generator_impl=os.environ.get("GENERATOR_IMPL") or None,
+            llm_provider=os.environ.get("LLM_PROVIDER", "").strip().lower(),
+            provider_timeout_seconds=_env_int(
+                "PROVIDER_TIMEOUT_SECONDS", defaults.provider_timeout_seconds
+            ),
             database_path=Path(database) if database else defaults.database_path,
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip())
             if origins
