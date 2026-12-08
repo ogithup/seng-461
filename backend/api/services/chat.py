@@ -102,9 +102,10 @@ class ChatService:
             failure = provider_error(exc, project_id)
             if failure is not None:
                 # No traceback: provider exceptions can carry request details.
-                logger.warning(
-                    "project %s: %s (%s)", project_id, failure.code, type(exc).__name__
-                )
+                # An error with a status_code was written by our adapter, so its text is safe.
+                wrapped = isinstance(getattr(exc, "status_code", None), int)
+                detail = str(exc) if wrapped else type(exc).__name__
+                logger.warning("project %s: %s (%s)", project_id, failure.code, detail)
                 raise failure
             logger.exception("agent failed to plan for project %s", project_id)
             raise ApiError(
