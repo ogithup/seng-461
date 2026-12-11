@@ -80,3 +80,20 @@ LANDING = {
 }
 
 ALL = {"blog": BLOG, "portfolio": PORTFOLIO, "landing": LANDING}
+
+# Sprint 5 shared café fixture (docs/sprint5-contracts.md §6). Same values as Bejan's
+# CAFE_SPEC in backend/agent/test_llm_interpreter.py; test_sprint5.py checks they stay equal.
+CAFE_SPEC = {
+    "site_type": "landing",
+    "title": "Mavi Café",
+    "pages": [
+        {
+            "slug": "index",
+            "title": "Home",
+            "sections": [
+                {"heading": "Welcome to Mavi Café", "body": "Come in for a coffee."},
+                {"heading": "Opening hours", "body": "Weekdays, 9:00 to 18:00."},
+            ],
+        }
+    ],
+}
