@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional, Tuple
 
 from backend.api.config import Settings
 from backend.api.errors import ApiError, conflict
@@ -8,6 +8,7 @@ from backend.api.schemas.common import has_control_chars
 from backend.api.services.approvals import ApprovalGate
 from backend.api.services.ports import AgentPort, StoragePort
 from backend.api.services.projects import ProjectService
+from backend.api.services.provider_errors import call_with_timeout, provider_error
 from backend.api.services.runner import TaskRunner
 from backend.api.services.tasks import TaskService, describe
 
@@ -62,20 +63,50 @@ class ChatService:
                     "Approve or reject the pending command before sending a new request.",
                     project_id,
                 )
-            for step in self._plan(project_id, message):
-                self._storage.create_task(project_id, "step", step)
+            spec, steps = self._plan(project_id, message)
+            if spec is None:
+                for step in steps:
+                    self._storage.create_task(project_id, "step", step)
+            else:
+                self._storage.create_generation(project_id, spec, steps)
             self._runner.run_pending(project_id)
 
         state = self._tasks.state(project_id)
         return ChatResponse(**state.model_dump(), message=describe(state))
 
-    def _plan(self, project_id: int, message: str) -> List[str]:
+    def _uses_spec_handoff(self) -> bool:
+        return hasattr(self._agent, "plan_spec") and all(
+            hasattr(self._storage, name) for name in ("create_generation", "get_task_spec")
+        )
+
+    def _plan(self, project_id: int, message: str) -> Tuple[Optional[dict], List[str]]:
+        """The spec to store (None without the handoff) and the task prompts.
+
+        Nothing is written here, so a failed or timed-out plan leaves no trace.
+        """
+        handoff = self._uses_spec_handoff()
+        planner = self._agent.plan_spec if handoff else self._agent.plan
+        spec = None
         try:
-            raw = self._agent.plan(message)
+            raw = call_with_timeout(
+                lambda: planner(message), self._settings.provider_timeout_seconds
+            )
+            if handoff:
+                spec, raw = raw
+                if not isinstance(spec, dict):
+                    raise TypeError("plan_spec must return (dict, list)")
         except Exception as exc:
             unsupported = _unsupported_message(exc)
             if unsupported is not None:
                 raise ApiError(422, _UNSUPPORTED, unsupported, project_id=project_id)
+            failure = provider_error(exc, project_id)
+            if failure is not None:
+                # No traceback: provider exceptions can carry request details.
+                # An error with a status_code was written by our adapter, so its text is safe.
+                wrapped = isinstance(getattr(exc, "status_code", None), int)
+                detail = str(exc) if wrapped else type(exc).__name__
+                logger.warning("project %s: %s (%s)", project_id, failure.code, detail)
+                raise failure
             logger.exception("agent failed to plan for project %s", project_id)
             raise ApiError(
                 502, "agent_error", "The agent could not plan this request.",
@@ -92,4 +123,4 @@ class ChatService:
             raise ApiError(
                 502, "agent_empty_plan", "The agent returned an empty plan.", project_id=project_id
             )
-        return steps
+        return spec, steps

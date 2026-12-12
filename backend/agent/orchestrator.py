@@ -5,7 +5,7 @@ import binascii
 import json
 import re
 import zlib
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.generator import WebsiteGenerator, normalize_spec
 
@@ -71,7 +71,17 @@ class Orchestrator:
             raise ValueError("website spec exceeds the task prompt limit")
         return steps
 
-    def next_action(self, task: Any, last_result: Optional[Any]) -> Optional[Dict[str, Any]]:
+    def plan_spec(self, user_request: str) -> Tuple[Dict[str, Any], List[str]]:
+        """The validated spec plus readable steps, for storage that keeps the spec."""
+        spec = normalize_spec(self._interpreter(user_request))
+        paths = sorted(self._generate(spec), key=lambda path: (path != "index.html", path))
+        return spec, [
+            'Write %s (%s site "%s")' % (path, spec["site_type"], spec["title"]) for path in paths
+        ]
+
+    def next_action(
+        self, task: Any, last_result: Optional[Any], spec: Optional[Dict[str, Any]] = None
+    ) -> Optional[Dict[str, Any]]:
         if last_result is not None:
             return None
         prompt = task.get("prompt") if isinstance(task, dict) else getattr(task, "prompt", None)
@@ -82,8 +92,12 @@ class Orchestrator:
             raise ValueError("unsupported task prompt: %r" % prompt)
         path, site_type, title = match.group("path", "site_type", "title")
         payload = match.group("spec")
-        spec = default_spec(site_type, title)
-        if payload:
+        if spec is not None:
+            spec = normalize_spec(spec)
+            if spec["site_type"] != site_type or spec["title"] != title:
+                raise ValueError("task spec does not match description")
+        elif payload:  # Sprint 4 records carry the spec in the prompt
+            spec = default_spec(site_type, title)
             try:
                 decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
                 if match.group("format") == "delta":
@@ -96,6 +110,8 @@ class Orchestrator:
             spec = normalize_spec(spec)
             if spec["site_type"] != site_type or spec["title"] != title:
                 raise ValueError("task spec does not match description")
+        else:
+            spec = default_spec(site_type, title)
         files = self._generate(spec)
         if path not in files:
             raise ValueError("generator does not produce %s" % path)
