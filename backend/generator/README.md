@@ -142,3 +142,40 @@ output paths, oversized output, and each audit fix. `pytest tests/generator` nee
 
 - Starter content is placeholder text; real content comes from the spec (or a future LLM).
 - `lang="en"` is fixed; a language field would need a contract change.
+
+---
+
+# Sprint 5 (Rana, branch `feature/sprint5-generator`)
+
+Task: run the shared café fixture (`docs/sprint5-contracts.md` §6) directly through the
+generator and make sure everything the interpreter supplies reaches the rendered page. No
+WebsiteSpec field was added or made required; the generator interface is unchanged.
+
+## Café fixture
+
+`tests/generator/specs.py` holds `CAFE_SPEC` (title `Mavi Café`, one `index` page with
+`Welcome to Mavi Café` and `Opening hours`). `test_fixture_matches_the_agent_fixture` checks it
+equals Bejan's `CAFE_SPEC` in `backend/agent/test_llm_interpreter.py` once that branch is merged
+(skipped until then).
+
+## Audit and fixes
+
+| # | Supported content that was replaced or flattened | Fix |
+|---|---|---|
+| 1 | `tagline` was dropped on any index page that opens with a hero (every landing and portfolio site) because the hero replaces the page intro | the opening hero on `index` renders it as `<p class="tagline">` under the `<h1>` |
+| 2 | Single line breaks in `body` were collapsed, so facts given one per line (opening hours, addresses) ran together | a single line break becomes `<br>`; a blank line still starts a new paragraph; `\r\n` is accepted |
+| 3 | Anchors dropped non-ASCII letters: `Welcome to Mavi Café` → `welcome-to-mavi-caf`, `Çalışma saatleri` → `al-ma-saatleri` | `slugify` transliterates first (`welcome-to-mavi-cafe`, `calisma-saatleri`); ASCII headings give the same ids as before |
+
+Checked and already correct: headings and body copy in spec order, the single `<h1>`, HTML
+escaping of supplied text, theme colours and font in `style.css` (a partial theme such as only
+`accent` keeps the landing defaults), no starter placeholder text or invented contact details
+on an LLM-supplied page, deterministic output.
+
+## Tests
+
+`tests/generator/test_sprint5.py` (`pytest tests/generator` needs no API, model or network).
+
+## Known limits
+
+- `lang="en"` is still fixed; Turkish copy renders correctly but a language field would need a
+  contract change.

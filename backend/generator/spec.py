@@ -33,6 +33,7 @@ This is a superset of the stand-in `reference_generator` spec, so `spec_for()` o
 anything the agent built for it) is accepted unchanged.
 """
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 SITE_TYPES = ("blog", "portfolio", "landing")
@@ -70,8 +71,15 @@ class SpecError(ValueError):
         super().__init__("invalid website spec: " + "; ".join(self.problems))
 
 
+# Letters that NFKD does not reduce to ASCII on its own (Turkish dotless i, ß, ...).
+_TRANSLIT = str.maketrans({"ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "đ": "d", "ł": "l"})
+
+
 def slugify(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    """ASCII anchor from a heading: "Çalışma saatleri" -> "calisma-saatleri", "Café" -> "cafe"."""
+    ascii_text = unicodedata.normalize("NFKD", text.lower().translate(_TRANSLIT))
+    ascii_text = ascii_text.encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
     slug = slug[:60].strip("-")
     if not slug or not slug[0].isalpha():
         slug = "s-" + slug if slug else "section"

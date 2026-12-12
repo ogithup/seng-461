@@ -168,4 +168,4 @@ def test_package_depends_only_on_the_standard_library():
                     assert name.startswith("backend.generator"), (source.name, name)
                 else:
                     assert top in {"argparse", "ast", "copy", "html", "json", "pathlib", "posixpath",
-                                   "re", "sys", "typing"}, (source.name, name)
+                                   "re", "sys", "typing", "unicodedata"}, (source.name, name)
