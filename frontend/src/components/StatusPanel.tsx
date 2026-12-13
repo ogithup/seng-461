@@ -1,6 +1,12 @@
+import { useEffect, useState } from "react";
 import type { LogEntry, ProjectState, RunStatus, TaskStatus } from "../services/types";
-import { displayPrompt } from "../utils/format";
-import { failureReason, type RequestRecord, type RequestSummary } from "../utils/requestSummary";
+import { taskLabel } from "../utils/format";
+import {
+  failureReason,
+  PLANNING_HINT_SECONDS,
+  type RequestRecord,
+  type RequestSummary,
+} from "../utils/requestSummary";
 import { ApprovalCard } from "./ApprovalCard";
 
 const RUN_LABEL: Record<RunStatus, string> = {
@@ -37,10 +43,25 @@ interface Props {
   syncError: string | null;
   onApprove: () => void;
   onReject: () => void;
+  /** Sends the latest request again; offered only when the backend said that may work. */
+  onRetry?: (text: string) => void;
+  /** A request is in flight, so a retry can't be sent yet. */
+  sending?: boolean;
 }
 
 /** The latest request's outcome, the project's status, every task, and any pending approval. */
-export function StatusPanel({ state, request, summary, logs, deciding, syncError, onApprove, onReject }: Props) {
+export function StatusPanel({
+  state,
+  request,
+  summary,
+  logs,
+  deciding,
+  syncError,
+  onApprove,
+  onReject,
+  onRetry,
+  sending = false,
+}: Props) {
   const tasks = state?.tasks ?? [];
   const done = tasks.filter((t) => t.status === "succeeded").length;
   const failed = tasks.filter((t) => t.status === "failed").length;
@@ -50,7 +71,14 @@ export function StatusPanel({ state, request, summary, logs, deciding, syncError
     <section className="card status-panel" aria-label="Agent status">
       <h2>Status</h2>
 
-      {request && summary && <RequestResult text={request.text} summary={summary} />}
+      {request && summary && (
+        <RequestResult
+          request={request}
+          summary={summary}
+          onRetry={onRetry && request.phase === "refused" && request.retryable ? () => onRetry(request.text) : undefined}
+          retryDisabled={sending || Boolean(state?.pending_action)}
+        />
+      )}
 
       <div className="status-line">
         <span className="muted">Project</span>
@@ -103,9 +131,7 @@ export function StatusPanel({ state, request, summary, logs, deciding, syncError
               className={`task${inRequest(t.id) ? " task-current" : ""}`}
               data-status={t.status}
             >
-              <span className="task-prompt" title={t.prompt}>
-                {displayPrompt(t.prompt)}
-              </span>
+              <TaskName prompt={t.prompt} />
               <span className={`badge task-badge task-${t.status}`}>{label(TASK_LABEL, t.status)}</span>
               {t.status === "failed" && (
                 <p className="task-reason">{failureReason(t.id, logs) ?? "No error details were recorded for this task."}</p>
@@ -119,8 +145,40 @@ export function StatusPanel({ state, request, summary, logs, deciding, syncError
   );
 }
 
-function RequestResult({ text, summary }: { text: string; summary: RequestSummary }) {
-  const inProgress = summary.kind === "pending" || summary.kind === "running";
+function TaskName({ prompt }: { prompt: string }) {
+  const { action, context } = taskLabel(prompt);
+  return (
+    <span className="task-prompt" title={prompt}>
+      <span className="task-action">{action}</span>
+      {context && <span className="task-context muted">{context}</span>}
+    </span>
+  );
+}
+
+/** Whole seconds since `since`, updated every second while `active`. */
+function useElapsedSeconds(since: number | undefined, active: boolean): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active || since === undefined) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active, since]);
+  if (!active || since === undefined) return null;
+  return Math.max(0, Math.floor((now - since) / 1000));
+}
+
+interface RequestResultProps {
+  request: RequestRecord;
+  summary: RequestSummary;
+  onRetry?: () => void;
+  retryDisabled: boolean;
+}
+
+function RequestResult({ request, summary, onRetry, retryDisabled }: RequestResultProps) {
+  const inProgress = summary.kind === "planning" || summary.kind === "pending" || summary.kind === "running";
+  const planning = summary.kind === "planning";
+  const elapsed = useElapsedSeconds(request.sentAt, planning);
   return (
     <div className={`request request-${summary.kind}`} role="status" aria-label="Latest request">
       <div className="request-head">
@@ -130,7 +188,7 @@ function RequestResult({ text, summary }: { text: string; summary: RequestSummar
           {summary.label}
         </span>
       </div>
-      <p className="request-text">“{text}”</p>
+      <p className="request-text">“{request.text}”</p>
       {inProgress &&
         (summary.total > 0 ? (
           <progress max={summary.total} value={summary.done} aria-label="Generation progress" />
@@ -138,6 +196,19 @@ function RequestResult({ text, summary }: { text: string; summary: RequestSummar
           <progress aria-label="Generation progress" />
         ))}
       <p className="request-detail">{summary.detail}</p>
+      {elapsed !== null && (
+        <p className="request-elapsed muted" data-testid="planning-elapsed">
+          {elapsed} s elapsed
+          {elapsed >= PLANNING_HINT_SECONDS && " · longer than usual; the backend will report a timeout if the model doesn't answer"}
+        </p>
+      )}
+      {onRetry && (
+        <div className="request-actions">
+          <button type="button" className="small" onClick={onRetry} disabled={retryDisabled}>
+            Try again
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, describeError, wasRefused } from "../services/errors";
+import { ApiError, describeError, wasRefused, worthRetrying } from "../services/errors";
 import { HttpAgentApi } from "../services/httpApi";
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -81,6 +81,34 @@ describe("HttpAgentApi", () => {
 
     await expect(api.sendChat(1, "hi")).rejects.toMatchObject({ code: "pending_action_exists" });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [504, "provider_timeout"],
+    [429, "provider_rate_limited"],
+    [502, "provider_invalid_response"],
+    [503, "provider_unavailable"],
+    [502, "agent_error"],
+  ])("leaves a retryable %i %s to the user instead of calling the model again", async (status, code) => {
+    const fetchImpl = vi.fn().mockResolvedValue(json(status, { error: { code, message: "m", retryable: true } }));
+    const sleep = vi.fn();
+    const api = new HttpAgentApi({ baseUrl: "http://api.test/api", fetchImpl, sleep });
+
+    await expect(api.sendChat(1, "hi")).rejects.toMatchObject({ status, code, retryable: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("still retries our own 429 rate_limited", async () => {
+    const limited = { error: { code: "rate_limited", message: "slow down", retryable: true } };
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(json(429, limited))
+      .mockResolvedValueOnce(json(200, { project_id: 1, status: "idle", tasks: [], pending_action: null, message: "ok" }));
+    const api = new HttpAgentApi({ baseUrl: "http://api.test/api", fetchImpl, sleep: vi.fn().mockResolvedValue(undefined) });
+
+    await expect(api.sendChat(1, "hi")).resolves.toMatchObject({ message: "ok" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it("approves and rejects with the command_hash the human saw", async () => {
@@ -267,5 +295,34 @@ describe("HttpAgentApi", () => {
     expect(wasRefused(e(0, "timeout"))).toBe(false);
     expect(wasRefused(e(500, "internal_error"))).toBe(false);
     expect(wasRefused(new Error("boom"))).toBe(false);
+  });
+
+  it("treats every Sprint 5 planning failure as refused: no spec and no task were created", () => {
+    const e = (status: number, code: string) => new ApiError(status, { code, message: "" });
+    expect(wasRefused(e(504, "provider_timeout"))).toBe(true);
+    expect(wasRefused(e(503, "provider_unavailable"))).toBe(true);
+    expect(wasRefused(e(429, "provider_rate_limited"))).toBe(true);
+    expect(wasRefused(e(502, "provider_invalid_response"))).toBe(true);
+    expect(wasRefused(e(502, "agent_empty_plan"))).toBe(true);
+    // A gateway's own 503/504 without the API's envelope: the request may still have run.
+    expect(wasRefused(e(504, "http_504"))).toBe(false);
+    expect(wasRefused(e(503, "http_503"))).toBe(false);
+  });
+
+  it("describes the provider errors without leaking provider details", () => {
+    const e = (status: number, code: string, retryable: boolean) =>
+      new ApiError(status, { code, message: "raw text that must not matter", retryable });
+    expect(describeError(e(504, "provider_timeout", true))).toBe("The language model took too long to answer. Try again.");
+    expect(describeError(e(429, "provider_rate_limited", true))).toBe(
+      "The language model is receiving too many requests. Try again shortly.",
+    );
+    expect(describeError(e(502, "provider_invalid_response", true))).toBe(
+      "The language model returned an unusable answer. Try again.",
+    );
+    expect(describeError(e(503, "provider_unavailable", true))).toBe("The language model is not available right now.");
+    // Not retryable: the provider refused us (e.g. a bad key), so say retrying won't help.
+    expect(describeError(e(503, "provider_unavailable", false))).toMatch(/settings need attention; trying again won't help/);
+    expect(worthRetrying(e(504, "provider_timeout", true))).toBe(true);
+    expect(worthRetrying(e(503, "provider_unavailable", false))).toBe(false);
   });
 });

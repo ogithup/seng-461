@@ -34,6 +34,12 @@ const FRIENDLY: Record<string, string> = {
   pending_action_exists: "A command is waiting for approval before a new request can start.",
   rate_limited: "Too many requests. Please wait a moment.",
   agent_error: "The agent couldn't plan this request. Please try again.",
+  // Sprint 5: the language model behind the interpreter (docs/sprint5-contracts.md §4). The
+  // backend never forwards the provider's own error text, so these are the whole story.
+  provider_timeout: "The language model took too long to answer. Try again.",
+  provider_rate_limited: "The language model is receiving too many requests. Try again shortly.",
+  provider_invalid_response: "The language model returned an unusable answer. Try again.",
+  provider_unavailable: "The language model is not available right now.",
   agent_empty_plan: "The agent returned an empty plan. Try rephrasing your request.",
   validation_error: "The request wasn't valid.",
   request_too_large: "That message is too large.",
@@ -62,19 +68,44 @@ export function describeError(err: unknown): string {
   if (err instanceof ApiError) {
     const base = FRIENDLY[err.code] ?? BY_STATUS[err.status] ?? (err.message || `Request failed (${err.status}).`);
     const detail = err.code === "validation_error" && err.details?.[0]?.message;
-    return detail ? `${base} (${detail})` : base;
+    if (detail) return `${base} (${detail})`;
+    // Not retryable means the provider refused us (e.g. a bad key): trying again won't help.
+    if (err.code === "provider_unavailable" && !err.retryable) {
+      return `${base} The server's language model settings need attention; trying again won't help.`;
+    }
+    return base;
   }
   if (err instanceof Error) return err.message;
   return "Unexpected error.";
 }
 
 /**
+ * Planning failures of POST /chat. For each of them the backend creates no spec and no task and
+ * releases the project (docs/sprint5-contracts.md §4), whatever the HTTP status (502, 503, 504).
+ */
+export const PLANNING_FAILURES: ReadonlySet<string> = new Set([
+  "provider_timeout",
+  "provider_rate_limited",
+  "provider_invalid_response",
+  "provider_unavailable",
+  "agent_error",
+  "agent_empty_plan",
+]);
+
+/**
  * True when the backend answered that it did not carry out the request: a 4xx (bad input, an
- * unsupported request, a conflict) or a 502 from planning. Nothing was created in that case.
- * A network failure, timeout or 500 is different: the request may or may not have been applied.
+ * unsupported request, a conflict), a 502 or a planning failure. Nothing was created in that
+ * case. A network failure, client timeout, 500 or a bare gateway 503/504 without the API's
+ * envelope is different: the request may or may not have been applied.
  */
 export function wasRefused(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
   if (err.code === "idempotency_in_progress") return false; // the same request is running
+  if (PLANNING_FAILURES.has(err.code)) return true;
   return (err.status >= 400 && err.status < 500) || err.status === 502;
+}
+
+/** True when the backend says sending the same request again may work. */
+export function worthRetrying(err: unknown): boolean {
+  return err instanceof ApiError && err.retryable;
 }

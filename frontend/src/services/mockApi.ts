@@ -34,6 +34,8 @@ import type {
  *   interpreter does (backend/agent/interpreter.py on Bejan's branch).
  * - "simulate failure" anywhere in a site request makes the second file write fail, so the task
  *   is `failed`, later ones `skipped`, and the reason is in the log's `stderr`.
+ * - "simulate provider timeout" / "rate limit" / "bad output" / "outage" / "bad key" answer
+ *   with the Sprint 5 planning errors (docs/sprint5-contracts.md §4): no task is created.
  */
 type SiteType = "blog" | "portfolio" | "landing";
 
@@ -51,6 +53,29 @@ const UNSUPPORTED: [RegExp, string][] = [
 const SIMULATE_FAILURE = /\bsimulate\s+(?:a\s+)?failure\b/i;
 // The phrase with any brackets around it, so it doesn't end up in the site title.
 const SIMULATE_FAILURE_PHRASE = /\s*\(?\s*\bsimulate\s+(?:a\s+)?failure\b\s*\)?/gi;
+
+// Sprint 5 planning failures, with the status, retryable flag and message the backend sends
+// (backend/api/services/provider_errors.py).
+const PROVIDER_FAILURES: [RegExp, number, string, boolean, string][] = [
+  [/\bsimulate\s+provider\s+timeout\b/i, 504, "provider_timeout", true,
+    "The language model took too long to answer. Try again."],
+  [/\bsimulate\s+(?:provider\s+)?rate\s+limit\b/i, 429, "provider_rate_limited", true,
+    "The language model is receiving too many requests. Try again shortly."],
+  [/\bsimulate\s+bad\s+(?:model\s+)?output\b/i, 502, "provider_invalid_response", true,
+    "The language model returned an unusable answer. Try again."],
+  [/\bsimulate\s+(?:provider\s+)?outage\b/i, 503, "provider_unavailable", true,
+    "The language model is not available right now."],
+  [/\bsimulate\s+bad\s+key\b/i, 503, "provider_unavailable", false,
+    "The language model is not available right now."],
+];
+
+/** The Sprint 5 planning error a mock request asks for, if any. */
+export function simulatedProviderError(request: string, projectId: number): ApiError | null {
+  const match = PROVIDER_FAILURES.find(([pattern]) => pattern.test(request));
+  if (!match) return null;
+  const [, status, code, retryable, message] = match;
+  return new ApiError(status, { code, message, retryable, project_id: projectId });
+}
 
 /** The message the Sprint 4 agent declines with, or null for a supported request. */
 export function unsupportedReason(request: string): string | null {
@@ -197,6 +222,8 @@ export class MockAgentApi implements AgentApi {
       if (unsupported) {
         throw new ApiError(422, { code: "unsupported_request", message: unsupported, project_id: projectId });
       }
+      const providerError = simulatedProviderError(message, projectId);
+      if (providerError) throw providerError;
       this.busy.add(projectId);
       try {
         await this.build(projectId, message);

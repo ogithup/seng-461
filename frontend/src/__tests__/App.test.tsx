@@ -74,7 +74,8 @@ describe("App — chat and status", () => {
     expect(sendChat).toHaveBeenCalledWith(1, "Create a blog");
     const status = region("Agent status");
     expect(within(status).getByTestId("run-status")).toHaveTextContent("Completed");
-    expect(within(status).getByText('Write index.html (blog site "My Blog")')).toBeInTheDocument();
+    const indexTask = within(status).getByText("Write index.html").closest("li")!;
+    expect(within(indexTask).getByText("Blog site · My Blog")).toBeInTheDocument();
     expect(within(status).getAllByText("Succeeded")).toHaveLength(4); // request + 3 tasks
     expect(within(status).getByText("3/3 tasks done")).toBeInTheDocument();
     expect(screen.getByLabelText("Message to the agent")).toHaveValue("");
@@ -147,9 +148,10 @@ describe("App — task states from the backend (Sprint 4)", () => {
 
     await user.type(screen.getByLabelText("Message to the agent"), "Create a blog{Enter}");
 
-    // Sent, but the backend hasn't created any task yet.
-    expect(requestBadge()).toHaveTextContent("Pending");
-    expect(within(latest()).getByText(/Waiting for the backend to plan/)).toBeInTheDocument();
+    // Sent, but the backend hasn't created any task yet: the agent is still planning.
+    expect(requestBadge()).toHaveTextContent("Planning");
+    expect(within(latest()).getByText(/planning the website/)).toBeInTheDocument();
+    expect(within(latest()).getByTestId("planning-elapsed")).toHaveTextContent(/\d+ s elapsed/);
     expect(within(latest()).getByLabelText("Generation progress")).not.toHaveAttribute("value");
 
     current = projectState("running", [task(1, "pending"), task(2, "pending")]);
@@ -181,13 +183,13 @@ describe("App — task states from the backend (Sprint 4)", () => {
     await send(user, "Create a blog (simulate failure)", /Stopped after a failure/);
 
     expect(requestBadge()).toHaveTextContent("Failed");
-    expect(within(latest()).getByText(/“Write about\.html \(blog site "My Blog"\)” failed: Mock failure/)).toBeInTheDocument();
+    expect(within(latest()).getByText(/“Write about\.html” failed: Mock failure/)).toBeInTheDocument();
     expect(within(latest()).getByText(/1 later task\(s\) were skipped/)).toBeInTheDocument();
     const status = region("Agent status");
     expect(within(status).getByTestId("run-status")).toHaveTextContent("Failed");
-    const failedTask = within(status).getByText('Write about.html (blog site "My Blog")').closest("li")!;
+    const failedTask = within(status).getByText("Write about.html").closest("li")!;
     expect(within(failedTask).getByText(/Mock failure: about\.html was not written/)).toBeInTheDocument();
-    const skippedTask = within(status).getByText('Write style.css (blog site "My Blog")').closest("li")!;
+    const skippedTask = within(status).getByText("Write style.css").closest("li")!;
     expect(within(skippedTask).getByText("Skipped")).toBeInTheDocument();
     expect(within(skippedTask).getByText("Not run because an earlier task failed.")).toBeInTheDocument();
     expect(within(status).queryByText("Succeeded", { selector: "[data-testid=request-status]" })).toBeNull();
@@ -337,8 +339,78 @@ describe("App — task states from the backend (Sprint 4)", () => {
 
     render(<App api={api} />);
 
-    const label = await screen.findByText('Write index.html (blog site "X")');
-    expect(label).toHaveAttribute("title", prompt);
+    const action = await screen.findByText("Write index.html");
+    expect(action.closest(".task-prompt")).toHaveAttribute("title", prompt);
+    expect(action.closest(".task-prompt")).toHaveTextContent('Write index.htmlBlog site · X');
+    expect(screen.queryByText(/delta:/)).toBeNull();
+  });
+});
+
+describe("App — Sprint 5 planning with a language model", () => {
+  it("shows a provider timeout as Failed with no tasks, and Try again resends the request", async () => {
+    const api = new MockAgentApi(0);
+    render(<App api={api} pollIntervalMs={POLL} />);
+    const user = await startProject();
+    const sendChat = vi.spyOn(api, "sendChat").mockRejectedValueOnce(
+      new ApiError(504, { code: "provider_timeout", message: "raw", retryable: true }),
+    );
+
+    await send(user, "Create a blog", "The language model took too long to answer. Try again.");
+
+    expect(requestBadge()).toHaveTextContent("Failed");
+    expect(within(latest()).getByText("The language model took too long to answer. Try again.")).toBeInTheDocument();
+    expect(within(chat()).queryByText(/Showing the latest status/)).toBeNull(); // refused, not interrupted
+    expect(screen.getByText("No tasks yet.")).toBeInTheDocument();
+
+    await user.click(within(latest()).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(requestBadge()).toHaveTextContent("Succeeded"));
+    expect(sendChat).toHaveBeenCalledTimes(2);
+    expect(sendChat).toHaveBeenLastCalledWith(1, "Create a blog");
+    expect(within(latest()).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers no Try again when the provider refused us or the request is unsupported", async () => {
+    render(<App api={new MockAgentApi(0)} pollIntervalMs={POLL} />);
+    const user = await startProject();
+
+    await send(user, "Create a blog (simulate bad key)", /trying again won't help/);
+    expect(requestBadge()).toHaveTextContent("Failed");
+    expect(within(latest()).queryByRole("button", { name: "Try again" })).toBeNull();
+
+    await send(user, "Build an online shop", /Online shops are not supported yet/);
+    expect(within(latest()).queryByRole("button", { name: "Try again" })).toBeNull();
+
+    // A retryable provider error from the mock does offer it.
+    await send(user, "Create a blog (simulate rate limit)", /receiving too many requests/);
+    expect(within(latest()).getByRole("button", { name: "Try again" })).toBeEnabled();
+  });
+
+  it("counts the seconds while the agent plans and says when it takes longer than usual", async () => {
+    const api = new MockAgentApi(0);
+    render(<App api={api} pollIntervalMs={POLL} />);
+    const user = await startProject();
+    vi.spyOn(api, "getTasks").mockResolvedValue(projectState("idle", []));
+    const reply = deferred<ChatResponse>();
+    vi.spyOn(api, "sendChat").mockReturnValue(reply.promise);
+
+    await user.type(screen.getByLabelText("Message to the agent"), "Create a blog{Enter}");
+    expect(requestBadge()).toHaveTextContent("Planning");
+    expect(screen.getByTestId("planning-elapsed")).toHaveTextContent(/^0 s elapsed$/);
+    expect(screen.getByTestId("planning-elapsed")).not.toHaveTextContent(/longer than usual/);
+
+    const start = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(start + 21_000);
+    try {
+      await waitFor(() => expect(screen.getByTestId("planning-elapsed")).toHaveTextContent(/^2[01] s elapsed · longer than usual/), {
+        timeout: 2500,
+      });
+    } finally {
+      now.mockRestore();
+    }
+
+    await act(async () => reply.resolve({ ...projectState("completed", []), message: "Nothing to do." }));
+    expect(screen.queryByTestId("planning-elapsed")).toBeNull();
   });
 });
 

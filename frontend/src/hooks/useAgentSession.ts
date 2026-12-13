@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, describeError, wasRefused } from "../services/errors";
+import { ApiError, describeError, wasRefused, worthRetrying } from "../services/errors";
 import type { AgentApi, Project, ProjectState } from "../services/types";
 import { lastTaskId, type RequestRecord } from "../utils/requestSummary";
 
@@ -205,7 +205,12 @@ export function useAgentSession(api: AgentApi, { pollIntervalMs = POLL_INTERVAL_
       setSending(true);
       setError(null);
       push(projectId, "user", message);
-      track(projectId, () => ({ text: message, afterTaskId: lastTaskId(state), phase: "sending" }));
+      track(projectId, () => ({
+        text: message,
+        afterTaskId: lastTaskId(state),
+        phase: "sending",
+        sentAt: Date.now(),
+      }));
       try {
         const res = await api.sendChat(projectId, message);
         applyState(projectId, res);
@@ -216,7 +221,12 @@ export function useAgentSession(api: AgentApi, { pollIntervalMs = POLL_INTERVAL_
         const description = describeError(err);
         const refused = wasRefused(err);
         push(projectId, "error", refused ? description : `${description} Showing the latest status from the backend.`);
-        track(projectId, (r) => ({ ...r!, phase: refused ? "refused" : "interrupted", error: description }));
+        track(projectId, (r) => ({
+          ...r!,
+          phase: refused ? "refused" : "interrupted",
+          error: description,
+          retryable: refused && worthRetrying(err),
+        }));
         // Whatever happened, show what the backend has now: an interrupted request may have run.
         await refresh(true);
         return false;
