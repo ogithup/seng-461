@@ -94,17 +94,20 @@ progress. Phrases that exercise the other states (mock only):
 | `Create a blog` / `portfolio` / `landing page`, `... called X` | Builds a small site: one `write_file` task per file |
 | anything with `simulate failure` | The second write fails (reason in the log), later tasks are `skipped` |
 | a shop, store, e-commerce, mobile app, booking system... | `422 unsupported_request`, as the Sprint 4 interpreter does |
+| `simulate provider timeout` / `rate limit` / `bad output` / `outage` | The Sprint 5 planning errors `504 provider_timeout`, `429 provider_rate_limited`, `502 provider_invalid_response`, `503 provider_unavailable` (retryable); no task is created |
+| `simulate bad key` | `503 provider_unavailable` with `retryable: false`, as for a provider 4xx such as a bad key |
 | `run <command>` | Waits for approval; approving fails because `run_command` is closed |
 
 ## Tests
 
 | File | What it covers |
 |---|---|
-| `__tests__/App.test.tsx` | The UI on the mock: project creation, chat, Pending/Running/Succeeded/Failed, unsupported and interrupted requests, stale polls, unknown statuses, loading, files, preview, log, approvals |
+| `__tests__/App.test.tsx` | The UI on the mock: project creation, chat, Planning/Pending/Running/Succeeded/Failed, unsupported and interrupted requests, Sprint 5 provider errors and Try again, the planning timer, stale polls, unknown statuses, loading, files, preview, log, approvals |
 | `__tests__/LiveApp.test.tsx` | The UI on the **live client** over a fake HTTP backend: request URLs, bodies and headers, preview URL resolution, unreachable backend, unreadable responses |
-| `__tests__/httpApi.test.ts` | The HTTP client: contract shapes, idempotency keys, retries, timeouts, response validation, preview URL safety, error messages |
+| `__tests__/httpApi.test.ts` | The HTTP client: contract shapes, idempotency keys, retries (none for planning failures), timeouts, response validation, preview URL safety, error messages incl. the Sprint 5 provider codes |
 | `__tests__/mockApi.test.ts` | The mock backend and the mock/live configuration (`VITE_USE_MOCK`, `VITE_API_BASE_URL`) |
 | `__tests__/requestSummary.test.ts` | How the latest request's state is derived from the backend's answers |
+| `__tests__/format.test.ts` | Task labels from the readable Sprint 5 steps and legacy `[delta:]`/`[spec:]` prompts |
 | `__tests__/live.smoke.test.ts` | **Integrated** smoke test against a running backend (skipped by default) |
 
 Integrated smoke test, with the API running:
@@ -142,9 +145,15 @@ src/
   When you send, the UI notes the highest task id; tasks above it belong to that request.
 - **Succeeded** only when every one of the request's tasks is `succeeded` per the backend, and
   either `POST /chat` has answered or the backend reports the project `completed`.
+- **Planning** while `POST /chat` is open and no task exists yet. With a language model
+  (Sprint 5) this can take up to `PROVIDER_TIMEOUT_SECONDS` (20 s by default); the card counts the
+  seconds and says when the wait is longer than usual.
 - **Failed** when one of its tasks is `failed` (reason from `GET /logs`), or when the backend
-  refused the request (4xx such as `unsupported_request`, or 502 from planning: nothing was
-  created, so no later tasks are attributed to it).
+  refused the request: a 4xx such as `unsupported_request`, or a planning failure
+  (`agent_error`, `agent_empty_plan`, `provider_timeout` 504, `provider_rate_limited` 429,
+  `provider_invalid_response` 502, `provider_unavailable` 503). Nothing was created, so no later
+  tasks are attributed to it. When the backend marks the error `retryable`, the card offers
+  **Try again**, which sends the same message as a new request.
 - **Interrupted** when the answer never arrived (network error, timeout after 60 s, 500). The
   UI then re-reads `GET /tasks`; if the request did run, its tasks decide the state as usual.
 - A status this UI doesn't know is shown as `Unknown (<value>)` and never counted as success.
@@ -154,8 +163,15 @@ src/
 ## Contract notes (from docs/api-contracts.md)
 
 - `POST` requests send a fresh `Idempotency-Key`; the same key is reused when retrying.
-- Retryable errors (`409 project_busy`, `429 rate_limited`, `502 agent_error`) are retried up to
-  twice, honouring `Retry-After`. Other errors are shown to the user via the error envelope.
+- `409 project_busy`, `429 rate_limited` and `409 idempotency_in_progress` are retried up to
+  twice, honouring `Retry-After`. Planning failures (`agent_error`, `provider_*`) are not retried
+  automatically, even when `retryable`: each retry is another language-model call. The UI offers
+  **Try again** instead. Other errors are shown to the user via the error envelope.
+- Provider errors are shown with fixed messages (`services/errors.ts`, matching
+  `backend/api/services/provider_errors.py`); the backend never forwards the provider's own text.
+- Task labels: the readable step `Write index.html (landing site "Mavi Café")`
+  (docs/sprint5-contracts.md §5) is shown as **Write index.html** · *Landing site · Mavi Café*.
+  Legacy `[delta:…]`/`[spec:…]` payloads are hidden; the full prompt is the tooltip.
 - Every 2xx body is checked against the contract's shape; anything else is reported as
   `invalid_response` instead of being rendered.
 - The API returns the **full** task list each time, so the UI replaces its state rather than merging.

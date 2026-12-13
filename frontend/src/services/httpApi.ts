@@ -29,7 +29,7 @@ type Check = (value: unknown) => boolean;
 export interface HttpApiOptions {
   baseUrl: string;
   fetchImpl?: Fetch;
-  /** How many times to retry `retryable` errors (409 project_busy, 429, 502 agent_error). */
+  /** How many times to retry the retryable errors in AUTO_RETRY (409 project_busy, 429 rate_limited). */
   maxRetries?: number;
   /** Delay before a retry when the server gives no Retry-After header. */
   retryDelayMs?: number;
@@ -43,6 +43,13 @@ export interface HttpApiOptions {
 }
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
+
+/**
+ * Retryable errors the client retries by itself: short waits for a lock or a limiter. Planning
+ * failures (agent_error, provider_*) are left to the user: each retry is another language-model
+ * call that may take up to PROVIDER_TIMEOUT_SECONDS, so the UI offers "Try again" instead.
+ */
+export const AUTO_RETRY: ReadonlySet<string> = new Set(["project_busy", "rate_limited", "idempotency_in_progress"]);
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -183,7 +190,7 @@ export class HttpAgentApi implements AgentApi {
       }
 
       const error = new ApiError(res.status, errorBody(res, data));
-      if (!error.retryable || attempt >= this.maxRetries) throw error;
+      if (!error.retryable || !AUTO_RETRY.has(error.code) || attempt >= this.maxRetries) throw error;
       await this.sleep(retryAfterMs(res) ?? this.retryDelayMs);
     }
   }

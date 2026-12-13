@@ -172,6 +172,22 @@ describe("MockAgentApi — Sprint 4 states", () => {
     expect(unsupportedReason("Create a blog about my restoration hobby")).toBeNull();
   });
 
+  it.each([
+    ["simulate provider timeout", 504, "provider_timeout", true],
+    ["simulate rate limit", 429, "provider_rate_limited", true],
+    ["simulate bad output", 502, "provider_invalid_response", true],
+    ["simulate outage", 503, "provider_unavailable", true],
+    ["simulate bad key", 503, "provider_unavailable", false],
+  ])("answers “Create a blog (%s)” with the Sprint 5 planning error and no task", async (phrase, status, code, retryable) => {
+    const api = new MockAgentApi(0);
+    const { id } = await api.createProject("P");
+
+    await expect(api.sendChat(id, `Create a blog (${phrase})`)).rejects.toMatchObject({ status, code, retryable });
+    expect((await api.getTasks(id)).tasks).toHaveLength(0);
+    // The project is released, so the next request works.
+    expect((await api.sendChat(id, "Create a blog")).status).toBe("completed");
+  });
+
   it("allows one request per project at a time, like the API's project lock", async () => {
     const api = new MockAgentApi(5);
     const { id } = await api.createProject("P");

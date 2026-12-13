@@ -136,6 +136,8 @@ export function WorkspacePage({ api, ...options }: { api: AgentApi } & SessionOp
             syncError={session.syncError}
             onApprove={session.approve}
             onReject={session.reject}
+            onRetry={(text) => void session.send(text)}
+            sending={session.sending}
           />
           <PreviewPanel
             preview={preview}
