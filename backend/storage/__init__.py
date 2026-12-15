@@ -40,6 +40,7 @@ from backend.storage.sqlite_storage import (
     VALID_EXECUTION_STATUSES,
     VALID_TASK_STATUSES,
     FileMetadataRecord,
+    GenerationSpecRecord,
     SQLiteStorage,
     SessionRecord,
 )
@@ -146,6 +147,7 @@ __all__ = [
     "SQLiteStorage",
     "SessionRecord",
     "FileMetadataRecord",
+    "GenerationSpecRecord",
     "VALID_TASK_STATUSES",
     "VALID_EXECUTION_STATUSES",
     "StorageService",

@@ -101,5 +101,14 @@ def test_schema_version_is_recorded_and_migration_is_idempotent(tmp_path):
 
     SQLiteStorage(tmp_path / "s.db")
     SQLiteStorage(tmp_path / "s.db")
-    version = sqlite3.connect(tmp_path / "s.db").execute("PRAGMA user_version").fetchone()[0]
-    assert version == 1
+    conn = sqlite3.connect(tmp_path / "s.db")
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    assert version == 3
+    indexes = {
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index'"
+        ).fetchall()
+    }
+    assert "idx_generation_specs_project" in indexes
+    assert "idx_task_specs_spec" in indexes
