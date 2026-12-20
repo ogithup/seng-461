@@ -133,6 +133,11 @@ MIGRATIONS = [
         spec_id INTEGER NOT NULL REFERENCES generation_specs(id) ON DELETE CASCADE
     );
     """,
+    # 3: indexes for generation_specs and task_specs lookups and cascades
+    """
+    CREATE INDEX IF NOT EXISTS idx_generation_specs_project ON generation_specs(project_id);
+    CREATE INDEX IF NOT EXISTS idx_task_specs_spec ON task_specs(spec_id);
+    """,
 ]
 
 
@@ -184,6 +189,14 @@ class FileMetadataRecord:
     updated_at: datetime
 
 
+@dataclass
+class GenerationSpecRecord:
+    id: int
+    project_id: int
+    spec: Dict[str, Any]
+    created_at: datetime
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -212,6 +225,33 @@ def _validate_status(value: Any, allowed: frozenset[str], label: str) -> str:
     if text not in allowed:
         raise ValidationError("Invalid %s status %r." % (label, text))
     return text
+
+
+def _serialize_spec(spec: Any) -> str:
+    """Validate that ``spec`` is a non-empty JSON-serializable object and dump it."""
+    if not isinstance(spec, dict) or not spec:
+        raise ValidationError("'spec' must be a non-empty object.")
+    try:
+        return json.dumps(spec, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("'spec' must be JSON-serializable.") from exc
+
+
+def _validate_prompts(prompts: Any) -> List[str]:
+    """Validate a non-empty sequence of non-empty task prompt strings."""
+    if isinstance(prompts, (str, bytes)) or not isinstance(prompts, (list, tuple)):
+        raise ValidationError("'prompts' must be a list of non-empty strings.")
+    cleaned = [validate_non_empty_str(p, "prompt") for p in prompts]
+    if not cleaned:
+        raise ValidationError("A generation needs at least one task.")
+    return cleaned
+
+
+def _validate_positive_id(value: Any, field_name: str) -> int:
+    """Validate that ``value`` is a positive integer ID (excluding booleans)."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValidationError("'%s' must be a positive integer." % field_name)
+    return value
 
 
 class SQLiteStorage:
@@ -531,6 +571,50 @@ class SQLiteStorage:
             self._when(row["created_at"]),
         )
 
+    def _spec(self, row: sqlite3.Row) -> GenerationSpecRecord:
+        return GenerationSpecRecord(
+            row["id"],
+            row["project_id"],
+            json.loads(row["spec_json"]),
+            self._when(row["created_at"]),
+        )
+
+    @staticmethod
+    def _require_spec_for_project(
+        conn: sqlite3.Connection, project_id: int, spec_id: int
+    ) -> None:
+        spec_row = conn.execute(
+            "SELECT project_id FROM generation_specs WHERE id = ?",
+            (spec_id,),
+        ).fetchone()
+        if spec_row is None:
+            raise NotFoundError("spec %s does not exist" % spec_id)
+        if spec_row["project_id"] != project_id:
+            raise NotFoundError(
+                "spec %s does not belong to project %s" % (spec_id, project_id)
+            )
+
+    @staticmethod
+    def _insert_linked_tasks(
+        conn: sqlite3.Connection,
+        project_id: int,
+        spec_id: int,
+        task_type: str,
+        prompts: List[str],
+    ) -> List[TaskRecord]:
+        records: List[TaskRecord] = []
+        for prompt in prompts:
+            task_id = conn.execute(
+                "INSERT INTO tasks (project_id, type, prompt) VALUES (?, ?, ?)",
+                (project_id, task_type, prompt),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO task_specs (task_id, spec_id) VALUES (?, ?)",
+                (task_id, spec_id),
+            )
+            records.append(TaskRecord(task_id, project_id, task_type, "pending", prompt))
+        return records
+
     def _insert(self, sql: str, params: tuple, what: str) -> int:
         try:
             with self._connect() as conn:
@@ -585,49 +669,123 @@ class SQLiteStorage:
             SessionRecord(r["id"], r["project_id"], self._when(r["started_at"])) for r in rows
         ]
 
-    # tasks
+    # specs and tasks
 
-    def create_task(self, project_id: int, task_type: str, prompt: str) -> TaskRecord:
-        cleaned_type = validate_non_empty_str(task_type, "task_type")
-        cleaned_prompt = validate_non_empty_str(prompt, "prompt")
-        new_id = self._insert(
-            "INSERT INTO tasks (project_id, type, prompt) VALUES (?, ?, ?)",
-            (project_id, cleaned_type, cleaned_prompt),
+    def save_spec(self, project_id: int, spec: Dict[str, Any]) -> GenerationSpecRecord:
+        """Persist one validated website spec for ``project_id``."""
+        spec_json = _serialize_spec(spec)
+        created = self._now()
+        spec_id = self._insert(
+            "INSERT INTO generation_specs (project_id, spec_json, created_at) VALUES (?, ?, ?)",
+            (project_id, spec_json, created),
             "project %s" % project_id,
         )
-        return TaskRecord(new_id, project_id, cleaned_type, "pending", cleaned_prompt)
+        return GenerationSpecRecord(
+            spec_id, project_id, json.loads(spec_json), self._when(created)
+        )
+
+    def get_spec(
+        self, spec_id: int, project_id: Optional[int] = None
+    ) -> Optional[GenerationSpecRecord]:
+        """Fetch a stored generation spec by ID, optionally scoped to ``project_id``."""
+        with self._connect() as conn:
+            if project_id is not None:
+                row = conn.execute(
+                    "SELECT * FROM generation_specs WHERE id = ? AND project_id = ?",
+                    (spec_id, project_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM generation_specs WHERE id = ?", (spec_id,)
+                ).fetchone()
+        return self._spec(row) if row else None
+
+    def list_specs(self, project_id: int) -> List[GenerationSpecRecord]:
+        """List all stored generation specs for ``project_id``, oldest first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM generation_specs WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        return [self._spec(r) for r in rows]
+
+    def create_task(
+        self,
+        project_id: int,
+        task_type: str,
+        prompt: str,
+        *,
+        spec_id: Optional[int] = None,
+    ) -> TaskRecord:
+        """Create a pending task for ``project_id``, optionally linked to ``spec_id``."""
+        cleaned_type = validate_non_empty_str(task_type, "task_type")
+        cleaned_prompt = validate_non_empty_str(prompt, "prompt")
+        if spec_id is None:
+            new_id = self._insert(
+                "INSERT INTO tasks (project_id, type, prompt) VALUES (?, ?, ?)",
+                (project_id, cleaned_type, cleaned_prompt),
+                "project %s" % project_id,
+            )
+            return TaskRecord(new_id, project_id, cleaned_type, "pending", cleaned_prompt)
+
+        validated_spec_id = _validate_positive_id(spec_id, "spec_id")
+        try:
+            with self._connect() as conn:
+                self._require_spec_for_project(conn, project_id, validated_spec_id)
+                return self._insert_linked_tasks(
+                    conn, project_id, validated_spec_id, cleaned_type, [cleaned_prompt]
+                )[0]
+        except sqlite3.IntegrityError as exc:
+            raise NotFoundError("project %s does not exist" % project_id) from exc
+
+    def create_tasks_for_spec(
+        self,
+        project_id: int,
+        spec_id: int,
+        prompts: List[str],
+        *,
+        task_type: str = "step",
+    ) -> List[TaskRecord]:
+        """Atomically create pending tasks for ``project_id`` linked to an existing ``spec_id``."""
+        validated_spec_id = _validate_positive_id(spec_id, "spec_id")
+        cleaned_type = validate_non_empty_str(task_type, "task_type")
+        cleaned_prompts = _validate_prompts(prompts)
+        try:
+            with self._connect() as conn:
+                self._require_spec_for_project(conn, project_id, validated_spec_id)
+                return self._insert_linked_tasks(
+                    conn, project_id, validated_spec_id, cleaned_type, cleaned_prompts
+                )
+        except sqlite3.IntegrityError as exc:
+            raise NotFoundError("project %s does not exist" % project_id) from exc
 
     def create_generation(
-        self, project_id: int, spec: Dict[str, Any], prompts: List[str]
+        self,
+        project_id: int,
+        spec: Dict[str, Any],
+        prompts: List[str],
+        *,
+        task_type: str = "step",
     ) -> List[TaskRecord]:
-        """Store the spec and its pending tasks in one transaction."""
-        if not isinstance(spec, dict) or not spec:
-            raise ValidationError("'spec' must be a non-empty object.")
-        cleaned = [validate_non_empty_str(p, "prompt") for p in prompts]
-        if not cleaned:
-            raise ValidationError("A generation needs at least one task.")
-        records = []
+        """Store the spec and its pending tasks in one atomic transaction."""
+        spec_json = _serialize_spec(spec)
+        cleaned_type = validate_non_empty_str(task_type, "task_type")
+        cleaned_prompts = _validate_prompts(prompts)
         try:
             with self._connect() as conn:
                 spec_id = conn.execute(
                     "INSERT INTO generation_specs (project_id, spec_json, created_at)"
                     " VALUES (?, ?, ?)",
-                    (project_id, json.dumps(spec, ensure_ascii=False), self._now()),
+                    (project_id, spec_json, self._now()),
                 ).lastrowid
-                for prompt in cleaned:
-                    task_id = conn.execute(
-                        "INSERT INTO tasks (project_id, type, prompt) VALUES (?, 'step', ?)",
-                        (project_id, prompt),
-                    ).lastrowid
-                    conn.execute(
-                        "INSERT INTO task_specs (task_id, spec_id) VALUES (?, ?)", (task_id, spec_id)
-                    )
-                    records.append(TaskRecord(task_id, project_id, "step", "pending", prompt))
-        except sqlite3.IntegrityError:
-            raise NotFoundError("project %s not found" % project_id)
-        return records
+                return self._insert_linked_tasks(
+                    conn, project_id, spec_id, cleaned_type, cleaned_prompts
+                )
+        except sqlite3.IntegrityError as exc:
+            raise NotFoundError("project %s does not exist" % project_id) from exc
 
     def get_task_spec(self, task_id: int) -> Optional[Dict[str, Any]]:
+        """Return the stored spec dict linked to ``task_id``, or None for legacy/unlinked tasks."""
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT g.spec_json FROM task_specs t JOIN generation_specs g ON g.id = t.spec_id"
@@ -635,6 +793,15 @@ class SQLiteStorage:
                 (task_id,),
             ).fetchone()
         return json.loads(row["spec_json"]) if row else None
+
+    def get_task_spec_id(self, task_id: int) -> Optional[int]:
+        """Return the generation spec ID linked to ``task_id``, or None if unlinked."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT spec_id FROM task_specs WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+        return int(row["spec_id"]) if row else None
 
     def get_task(self, task_id: int) -> Optional[TaskRecord]:
         with self._connect() as conn:
