@@ -14,6 +14,8 @@ def test_settings_defaults_when_env_is_empty(monkeypatch):
         "API_RATE_LIMIT_PER_MINUTE",
         "APPROVAL_TTL_SECONDS",
         "COMMAND_TIMEOUT_SECONDS",
+        "LLM_PROVIDER",
+        "PROVIDER_TIMEOUT_SECONDS",
     ):
         monkeypatch.delenv(name, raising=False)
     assert Settings.from_env() == Settings()

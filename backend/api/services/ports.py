@@ -77,6 +77,14 @@ class StoragePort(Protocol):
     def get_pending_execution(self, project_id: int) -> Optional[Any]:
         """The project's execution with status "pending_approval", if any."""
 
+    # Optional spec handoff (docs/sprint5-contracts.md, section 5): provide both or neither.
+
+    def create_generation(self, project_id: int, spec: dict, prompts: List[str]) -> List[Any]:
+        """Atomically store one spec and a pending task per prompt, linked to it."""
+
+    def get_task_spec(self, task_id: int) -> Optional[dict]:
+        """The stored spec of the task, or None."""
+
 
 class AgentPort(Protocol):
     """Bejan. Produces plans and actions; never runs a command."""

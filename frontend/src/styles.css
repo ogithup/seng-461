@@ -120,7 +120,7 @@ a { color: var(--accent); }
 
 .status-line { display: flex; align-items: center; gap: 0.6rem; }
 .badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 999px; background: var(--agent); color: var(--muted); }
-.run-running, .task-running, .task-pending, .req-pending, .req-running { background: var(--info-bg); color: var(--info); }
+.run-running, .task-running, .task-pending, .req-planning, .req-pending, .req-running { background: var(--info-bg); color: var(--info); }
 .run-completed, .task-succeeded, .req-succeeded { background: var(--ok-bg); color: var(--ok); }
 .run-waiting_for_approval, .task-waiting_for_approval, .req-waiting { background: var(--warn-bg); color: var(--warn); }
 .run-failed, .task-failed, .task-skipped, .req-failed, .req-interrupted { background: var(--bad-bg); color: var(--bad); }
@@ -131,6 +131,7 @@ a { color: var(--accent); }
 .task-list { list-style: decimal; margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; }
 .task { display: list-item; }
 .task-list li > span.task-prompt { margin-right: 0.5rem; overflow-wrap: anywhere; }
+.task-context { margin-left: 0.4rem; font-size: 0.85em; font-weight: 400; }
 
 .approval { margin-top: 0.75rem; padding: 0.75rem; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
 .approval-title { margin: 0 0 0.4rem; font-weight: 600; }
@@ -164,7 +165,7 @@ a { color: var(--accent); }
 .request { margin-bottom: 0.9rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border); border-left-width: 4px; }
 .request-succeeded { border-left-color: var(--ok); }
 .request-failed, .request-interrupted { border-left-color: var(--bad); }
-.request-pending, .request-running { border-left-color: var(--info); }
+.request-planning, .request-pending, .request-running { border-left-color: var(--info); }
 .request-waiting { border-left-color: var(--warn); }
 .request-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; }
 .request-text { margin: 0.35rem 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -188,3 +189,5 @@ a { color: var(--accent); }
 .error-banner button.link { color: var(--bad); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.request-elapsed { margin: 0.35rem 0 0; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.request-actions { margin-top: 0.5rem; }

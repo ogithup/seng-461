@@ -26,12 +26,10 @@ const req = (phase: RequestRecord["phase"], afterTaskId = 2, error?: string): Re
 const earlier = [task(1, "succeeded"), task(2, "failed")];
 
 describe("summarizeRequest", () => {
-  it("is Pending while the request is sent and the backend has created no task", () => {
-    expect(summarizeRequest(req("sending"), state("completed", earlier), [])).toMatchObject({
-      kind: "pending",
-      label: "Pending",
-      total: 0,
-    });
+  it("is Planning while the request is sent and the backend has created no task yet", () => {
+    const s = summarizeRequest(req("sending"), state("completed", earlier), []);
+    expect(s).toMatchObject({ kind: "planning", label: "Planning", total: 0 });
+    expect(s.detail).toMatch(/up to about 20 seconds/);
   });
 
   it("is Pending while every task of the request is still pending", () => {

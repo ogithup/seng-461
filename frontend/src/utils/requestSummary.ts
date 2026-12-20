@@ -1,5 +1,5 @@
 import type { LogEntry, ProjectState, Task } from "../services/types";
-import { displayPrompt } from "./format";
+import { taskLabel } from "./format";
 
 /**
  * The latest request the user sent to a project, as far as this browser knows. The API has no
@@ -12,16 +12,29 @@ export interface RequestRecord {
   /**
    * sending:     POST /chat is in flight.
    * answered:    the backend answered it.
-   * refused:     the backend answered that it did not carry it out (4xx, or 502 from planning);
+   * refused:     the backend answered that it did not carry it out (4xx, or a planning failure
+   *              such as 502 agent_error or 504 provider_timeout);
    *              no task was created, so later tasks are not attributed to it.
    * interrupted: no answer (network, timeout, 500); it may or may not have been applied, so the
    *              tasks GET /tasks shows afterwards are the only evidence.
    */
   phase: "sending" | "answered" | "refused" | "interrupted";
   error?: string;
+  /** When it was sent (Date.now()), for the elapsed time while the agent plans. */
+  sentAt?: number;
+  /** The backend said sending it again may work (e.g. a provider timeout). */
+  retryable?: boolean;
 }
 
+/**
+ * Upper bound the backend puts on planning one request with a language model
+ * (`PROVIDER_TIMEOUT_SECONDS`, default 20; docs/sprint5-contracts.md §3). Past it the UI says the
+ * wait is longer than expected; the backend then answers with `provider_timeout`.
+ */
+export const PLANNING_HINT_SECONDS = 20;
+
 export type RequestKind =
+  | "planning"
   | "pending"
   | "running"
   | "waiting"
@@ -80,7 +93,12 @@ export function summarizeRequest(
   const tasks = (state?.tasks ?? []).filter((t) => t.id > request.afterTaskId);
   if (tasks.length === 0) {
     if (request.phase === "sending") {
-      return summary("pending", "Pending", "Sent. Waiting for the backend to plan the request…");
+      // No task exists until planning ends; with a language model that takes a while.
+      return summary(
+        "planning",
+        "Planning",
+        `The agent is planning the website. With a language model this can take up to about ${PLANNING_HINT_SECONDS} seconds.`,
+      );
     }
     if (request.phase === "interrupted") {
       return summary(
@@ -102,7 +120,7 @@ export function summarizeRequest(
     return summary(
       "failed",
       "Failed",
-      `“${displayPrompt(failed.prompt)}” failed: ${reason ?? "no error details were recorded."}` +
+      `“${taskLabel(failed.prompt).action}” failed: ${reason ?? "no error details were recorded."}` +
         (skipped ? ` ${skipped} later task(s) were skipped.` : ""),
       tasks,
     );

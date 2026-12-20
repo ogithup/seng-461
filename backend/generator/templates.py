@@ -4,6 +4,7 @@ Everything here is a pure function of a *normalized* spec (see `spec.normalize_s
 clock, no randomness, no I/O. All user text goes through `html.escape`.
 """
 import copy
+import re
 from html import escape
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -222,12 +223,19 @@ def starter_spec(
 # ---------------------------------------------------------------------------------------
 
 def _paragraphs(text: str, css_class: str = "") -> str:
+    """Blank lines separate paragraphs; a single line break is kept as <br>.
+
+    Supplied facts often come one per line ("Weekdays, 9:00 to 18:00." / "Saturday, 10:00 to
+    16:00."); without the <br> the browser would run them together into one line.
+    """
     attr = ' class="%s"' % css_class if css_class else ""
-    return "".join(
-        "<p%s>%s</p>" % (attr, escape(chunk.strip()))
-        for chunk in text.split("\n\n")
-        if chunk.strip()
-    )
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    paragraphs = []
+    for chunk in re.split(r"\n[ \t]*\n", text):
+        lines = [escape(line.strip()) for line in chunk.split("\n") if line.strip()]
+        if lines:
+            paragraphs.append("<p%s>%s</p>" % (attr, "<br>\n".join(lines)))
+    return "".join(paragraphs)
 
 
 def _attr(value: str) -> str:
@@ -261,17 +269,19 @@ def _items_html(kind: str, items: List[Dict[str, Any]]) -> str:
     return '<div class="grid grid-%s">%s</div>' % (grid, "".join(_item(i, "article") for i in items))
 
 
-def _section(section: Dict[str, Any], page_h1: str, first: bool = True) -> str:
+def _section(section: Dict[str, Any], page_h1: str, first: bool = True, tagline: str = "") -> str:
     kind = section["kind"]
     anchor = ' id="%s"' % section["id"] if section["id"] else ""
     items = _items_html(kind, section["items"])
     if kind == "hero":
         if first:
             # The opening hero carries the page's single <h1>; the heading becomes its lead.
+            # It replaces the page intro, so it also carries the site tagline (index only).
+            tag = '<p class="tagline">%s</p>\n' % escape(tagline) if tagline else ""
             return (
-                '<section class="hero"%s>\n<h1>%s</h1>\n<p class="lead">%s</p>\n%s%s%s\n</section>'
-                % (anchor, page_h1, escape(section["heading"]), _paragraphs(section["body"]), items,
-                   _button(section["cta"]))
+                '<section class="hero"%s>\n<h1>%s</h1>\n%s<p class="lead">%s</p>\n%s%s%s\n</section>'
+                % (anchor, page_h1, tag, escape(section["heading"]), _paragraphs(section["body"]),
+                   items, _button(section["cta"]))
             )
         # A later hero keeps its look but uses <h2>, so the page still has exactly one <h1>.
         return (
@@ -309,7 +319,10 @@ def render_page(spec: Dict[str, Any], page: Dict[str, Any]) -> str:
             '\n<p class="lead">%s</p>' % escape(spec["tagline"]) if is_index and spec["tagline"] else ""
         )
         intro = '<div class="page-intro">\n<h1>%s</h1>%s\n</div>\n' % (page_h1, tagline)
-    body = "\n".join(_section(s, page_h1, i == 0) for i, s in enumerate(sections))
+    hero_tagline = spec["tagline"] if is_index else ""
+    body = "\n".join(
+        _section(s, page_h1, i == 0, hero_tagline if i == 0 else "") for i, s in enumerate(sections)
+    )
     script = '\n  <script src="script.js" defer></script>' if spec["options"]["include_script"] else ""
     toggle = (
         '\n    <button class="nav-toggle" type="button" aria-expanded="false" '
@@ -415,6 +428,7 @@ h3 { font-size: 1.15rem; margin: 0 0 6px; }
 .hero { margin: 0 0 48px; padding: clamp(32px, 6vw, 64px) clamp(20px, 4vw, 48px); border-radius: 16px;
   background: var(--surface); }
 .hero .lead { font-size: 1.3rem; color: var(--text); font-weight: 600; }
+.hero .tagline { font-size: 1.05rem; margin: 0 0 16px; opacity: 0.9; }
 .cta-band { margin: 0 0 40px; padding: 32px clamp(20px, 4vw, 40px); border-radius: 16px;
   background: var(--primary); color: var(--on-primary); text-align: center; }
 .cta-band a:not(.button) { color: var(--on-primary); }

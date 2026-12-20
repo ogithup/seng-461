@@ -18,13 +18,13 @@ def test_non_string_request_is_rejected():
 
 def test_default_api_uses_the_real_agent_and_exposes_stored_tasks(make_app, monkeypatch):
     calls = []
-    original = Orchestrator.plan
+    original = Orchestrator.plan_spec
 
     def observed_plan(self, message):
         calls.append(message)
         return original(self, message)
 
-    monkeypatch.setattr(Orchestrator, "plan", observed_plan)
+    monkeypatch.setattr(Orchestrator, "plan_spec", observed_plan)
     app = make_app()
     project_id = app.project("Blog")
     response = app.chat(project_id, "Create a blog")
