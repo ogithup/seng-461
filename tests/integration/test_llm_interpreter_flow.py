@@ -44,8 +44,8 @@ def test_gemini_chat_rejects_bad_output_and_serves_a_preview(make_app, monkeypat
 
     for request, status, code in (
         ("Explain gravity", 422, "unsupported_request"),
-        (CAFE_REQUEST, 502, "agent_error"),
-        (CAFE_REQUEST, 502, "agent_error"),
+        (CAFE_REQUEST, 502, "provider_invalid_response"),
+        (CAFE_REQUEST, 429, "provider_rate_limited"),
     ):
         response = app.chat(project_id, request)
         assert response.status_code == status, response.text
