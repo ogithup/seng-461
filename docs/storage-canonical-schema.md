@@ -106,6 +106,43 @@ CREATE TABLE file_metadata (
 CREATE INDEX idx_file_metadata_project ON file_metadata(project_id);
 ```
 
+### `generation_specs` (Migration 2 & Migration 3)
+Stores one validated `WebsiteSpec` JSON document per generation request, scoped to a project.
+```sql
+CREATE TABLE generation_specs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    spec_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX idx_generation_specs_project ON generation_specs(project_id);
+```
+
+### `task_specs` (Migration 2 & Migration 3)
+Links each file task of a generation request to its persisted `generation_specs` row without embedding spec JSON inside `tasks.prompt`.
+```sql
+CREATE TABLE task_specs (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    spec_id INTEGER NOT NULL REFERENCES generation_specs(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_task_specs_spec ON task_specs(spec_id);
+```
+
+### Sprint 5 Spec-Handoff Methods & Migration Versions
+- **Migration 1 (`PRAGMA user_version = 1`)**: Canonical `projects`, `sessions`, `tasks`, `executions`, `idempotency_keys`, and `file_metadata` tables (including automated upgrade from Sprint 1 `user_version = 0` databases).
+- **Migration 2 (`PRAGMA user_version = 2`)**: Adds `generation_specs` and `task_specs`.
+- **Migration 3 (`PRAGMA user_version = 3`)**: Adds `idx_generation_specs_project` and `idx_task_specs_spec` indexes. Existing Sprint 1, Sprint 4 (`user_version = 1`), and early Sprint 5 (`user_version = 2`) databases migrate automatically on open without manual steps.
+- **Public methods on `SQLiteStorage`**:
+  - `save_spec(project_id, spec) -> GenerationSpecRecord`
+  - `get_spec(spec_id, project_id=None) -> Optional[GenerationSpecRecord]`
+  - `list_specs(project_id) -> List[GenerationSpecRecord]`
+  - `create_task(project_id, task_type, prompt, *, spec_id=None) -> TaskRecord`
+  - `create_tasks_for_spec(project_id, spec_id, prompts, *, task_type="step") -> List[TaskRecord]`
+  - `create_generation(project_id, spec, prompts, *, task_type="step") -> List[TaskRecord]`
+  - `get_task_spec(task_id) -> Optional[Dict[str, Any]]`
+  - `get_task_spec_id(task_id) -> Optional[int]`
+- **Legacy Sprint 4 compatibility**: Legacy tasks with `[delta:...]`, `[spec:...]`, or plain prompts have no `task_specs` row (`get_task_spec(task_id)` returns `None`) and remain readable and executable via the prompt fallback path.
+
 ---
 
 ## 3. Legacy `database.py` Comparison and Usage Report
