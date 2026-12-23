@@ -37,7 +37,7 @@ class Settings:
     # Optional "package.module:Name" overrides for the agent and the site generator.
     agent_impl: Optional[str] = None
     generator_impl: Optional[str] = None
-    # "" uses the offline deterministic interpreter; "gemini" calls the real provider.
+    # "" uses the offline deterministic interpreter; "gemini" or "claude" calls the real provider.
     llm_provider: str = ""
     provider_timeout_seconds: int = 20  # upper bound on planning one chat request
     # Origins allowed to call the API from a browser (Vite dev server by default).
@@ -65,6 +65,9 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         defaults = cls()
+        provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+        # A designed multi-page spec takes a model a while to write: allow more than the default.
+        timeout_default = 50 if provider == "claude" else defaults.provider_timeout_seconds
         workspace: Optional[str] = os.environ.get("WORKSPACE_ROOT")
         database: Optional[str] = os.environ.get("DATABASE_PATH")
         origins = os.environ.get("CORS_ORIGINS")
@@ -72,9 +75,9 @@ class Settings:
             workspace_root=Path(workspace) if workspace else defaults.workspace_root,
             agent_impl=os.environ.get("AGENT_IMPL") or None,
             generator_impl=os.environ.get("GENERATOR_IMPL") or None,
-            llm_provider=os.environ.get("LLM_PROVIDER", "").strip().lower(),
+            llm_provider=provider,
             provider_timeout_seconds=_env_int(
-                "PROVIDER_TIMEOUT_SECONDS", defaults.provider_timeout_seconds
+                "PROVIDER_TIMEOUT_SECONDS", timeout_default
             ),
             database_path=Path(database) if database else defaults.database_path,
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip())

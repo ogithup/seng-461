@@ -18,13 +18,15 @@ works on the normalized form only.
               "body": "Intro text",                         # optional if items are given
               "kind": "text|hero|cards|posts|projects|features|cta",   # optional
               "id": "latest",                               # optional anchor (default: from heading)
-              "items": [{"title": "...", "body": "...", "meta": "...", "link": "about.html"}],
+              "items": [{"title": "...", "body": "...", "meta": "...", "link": "about.html", "icon": "🚀"}],
               "cta": {"label": "Read more", "href": "about.html"}
             }
           ]
         }
       ],
-      "theme": {"primary": "#2b6cb0", "accent": "#ed8936", "font": "sans|serif|mono"},
+      "theme": {"primary": "#2b6cb0", "accent": "#ed8936", "font": "sans|serif|mono",
+                "mood": "modern|elegant|bold|playful",   # optional
+                "motif": "coffee|laptop|camera|book|leaf|rocket|chart|heart|music|plane|home|code"},  # optional: adds images/*.svg
       "footer": "Optional footer text",
       "options": {"include_script": true}
     }
@@ -36,9 +38,13 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional
 
+from backend.generator.art import MOTIFS
+
 SITE_TYPES = ("blog", "portfolio", "landing")
 SECTION_KINDS = ("text", "hero", "cards", "posts", "projects", "features", "cta")
 FONTS = ("sans", "serif", "mono")
+MOODS = ("modern", "elegant", "bold", "playful")
+MAX_ICON = 8
 
 MAX_PAGES = 12
 MAX_SECTIONS = 20
@@ -132,12 +138,16 @@ def _items(raw: Any, where: str, problems: List[str]) -> List[Dict[str, Any]]:
         if not isinstance(item, dict):
             problems.append("%s must be an object" % at)
             continue
-        items.append({
+        entry = {
             "title": _text(item.get("title"), at + ".title", problems, True, MAX_TITLE * 2),
             "body": _text(item.get("body"), at + ".body", problems, False),
             "meta": _text(item.get("meta"), at + ".meta", problems, False, MAX_TITLE),
             "link": _link(item.get("link"), at + ".link", problems),
-        })
+        }
+        icon = _text(item.get("icon"), at + ".icon", problems, False, MAX_ICON)
+        if icon:  # optional: a short emoji or symbol shown above the item's title
+            entry["icon"] = icon
+        items.append(entry)
     return items
 
 
@@ -218,6 +228,16 @@ def _theme(raw: Any, site_type: str, problems: List[str]) -> Dict[str, str]:
             theme["font"] = raw["font"]
         else:
             problems.append("spec.theme.font must be one of %s" % ", ".join(FONTS))
+    if "mood" in raw:  # optional visual style; absent keeps the original look
+        if raw["mood"] in MOODS:
+            theme["mood"] = raw["mood"]
+        else:
+            problems.append("spec.theme.mood must be one of %s" % ", ".join(MOODS))
+    if "motif" in raw:  # optional: draws images/*.svg for the hero and the cards
+        if raw["motif"] in MOTIFS:
+            theme["motif"] = raw["motif"]
+        else:
+            problems.append("spec.theme.motif must be one of %s" % ", ".join(MOTIFS))
     return theme
 
 

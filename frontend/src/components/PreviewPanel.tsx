@@ -47,14 +47,22 @@ export function PreviewPanel({ preview, busy, note, emptyText, mock, onReload }:
       {ready && note && <p className={note.tone === "bad" ? "panel-error" : "panel-note muted"}>{note.text}</p>}
 
       {ready ? (
-        <iframe
-          key={`${preview.url}#${preview.version}`}
-          className="preview-frame"
-          title="Website preview"
-          src={preview.url}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-        />
+        <div className="browser">
+          <div className="browser-bar" aria-hidden="true">
+            <span className="dot dot-red" />
+            <span className="dot dot-yellow" />
+            <span className="dot dot-green" />
+            <span className="browser-url">{preview.url.replace(/^https?:\/\//, "")}</span>
+          </div>
+          <iframe
+            key={`${preview.url}#${preview.version}`}
+            className="preview-frame"
+            title="Website preview"
+            src={preview.url}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+          />
+        </div>
       ) : (
         <div className="preview-placeholder" data-testid="preview-state" data-state={preview.status}>
           {preview.status === "error" ? (

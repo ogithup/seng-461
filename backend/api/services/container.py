@@ -41,8 +41,13 @@ def _interpreter(settings: Settings):
     """None keeps the orchestrator's offline interpreter."""
     if not settings.llm_provider:
         return None
+    if settings.llm_provider == "claude":
+        from backend.agent.claude_provider import build_claude_interpreter
+
+        # Leave the planning budget (provider_timeout_seconds) room to finish a retry.
+        return build_claude_interpreter(timeout_seconds=max(10, settings.provider_timeout_seconds - 5))
     if settings.llm_provider != "gemini":
-        raise ValueError("LLM_PROVIDER must be empty or 'gemini', got %r" % settings.llm_provider)
+        raise ValueError("LLM_PROVIDER must be empty, 'gemini' or 'claude', got %r" % settings.llm_provider)
     from backend.agent.gemini_provider import build_gemini_interpreter
 
     # Gemini rejects network deadlines under 10 seconds.
