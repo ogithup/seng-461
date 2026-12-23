@@ -126,34 +126,38 @@ export function WorkspacePage({ api, ...options }: { api: AgentApi } & SessionOp
         </main>
       ) : (
         <main className="workspace" aria-busy={session.opening}>
-          <ChatPanel
-            messages={session.messages}
-            sending={session.sending}
-            onSend={session.send}
-            blockedReason={blockedReason}
-            emptyHint={emptyHint}
-          />
-          <StatusPanel
-            state={state}
-            request={request}
-            summary={summary}
-            logs={logs.entries}
-            deciding={session.deciding}
-            syncError={session.syncError}
-            onApprove={session.approve}
-            onReject={session.reject}
-            onRetry={(text) => void session.send(text)}
-            sending={session.sending}
-          />
-          <PreviewPanel
-            preview={preview}
-            busy={busy}
-            note={note}
-            emptyText={emptyText}
-            mock={mock}
-            onReload={reload}
-          />
-          <FilesPanel files={files} mock={mock} />
+          <div className="col col-main">
+            <ChatPanel
+              messages={session.messages}
+              sending={session.sending}
+              onSend={session.send}
+              blockedReason={blockedReason}
+              emptyHint={emptyHint}
+            />
+            <PreviewPanel
+              preview={preview}
+              busy={busy}
+              note={note}
+              emptyText={emptyText}
+              mock={mock}
+              onReload={reload}
+            />
+          </div>
+          <div className="col col-side">
+            <StatusPanel
+              state={state}
+              request={request}
+              summary={summary}
+              logs={logs.entries}
+              deciding={session.deciding}
+              syncError={session.syncError}
+              onApprove={session.approve}
+              onReject={session.reject}
+              onRetry={(text) => void session.send(text)}
+              sending={session.sending}
+            />
+            <FilesPanel files={files} mock={mock} />
+          </div>
           <LogsPanel entries={logs.entries} error={logs.error} />
         </main>
       )}

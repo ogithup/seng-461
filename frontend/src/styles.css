@@ -287,3 +287,21 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); outline
 }
 .file, button.small, button.link { box-shadow: none; }
 .file:hover:not(:disabled), button.small:hover:not(:disabled) { transform: none; box-shadow: none; }
+
+/* ===== Layout: two independent columns, so a tall status list never pushes the preview down ===== */
+.workspace {
+  grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr);
+  grid-template-areas: "main side" "logs logs";
+  gap: 1.25rem; padding: 1.25rem 1.5rem 2rem; max-width: 1700px; width: 100%; margin: 0 auto;
+}
+.col { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+.col-main { grid-area: main; }
+.col-side { grid-area: side; }
+.chat-panel { min-height: 300px; max-height: 44vh; }
+.browser .preview-frame, .preview-placeholder { height: 72vh; min-height: 480px; }
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: 1fr; grid-template-areas: "chat" "status" "preview" "files" "logs"; padding: 0.75rem; }
+  .col { display: contents; }
+  .chat-panel { max-height: 60vh; }
+  .browser .preview-frame, .preview-placeholder { height: 60vh; min-height: 360px; }
+}

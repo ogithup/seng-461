@@ -6,5 +6,7 @@ Sprint 2 uses the fake agent with SQLite storage (DATABASE_PATH) and mock execut
 module, pass it to build_services (see backend/api/services/container.py).
 """
 from backend.api.app import create_app
+from backend.api.dotenv import load_dotenv
 
+load_dotenv()  # optional <repo>/.env (git-ignored), e.g. LLM_PROVIDER and ANTHROPIC_API_KEY
 app = create_app()
