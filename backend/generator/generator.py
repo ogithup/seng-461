@@ -8,7 +8,7 @@ Plug it into the application with `GENERATOR_IMPL=backend.generator:WebsiteGener
 from typing import Any, Dict, List, Optional
 
 from backend.generator.spec import SITE_TYPES, normalize_spec
-from backend.generator.templates import SCRIPT, render_css, render_page, starter_spec
+from backend.generator.templates import SCRIPT, render_css, render_images, render_page, starter_spec
 from backend.generator.validator import validate_site
 
 
@@ -33,6 +33,7 @@ class WebsiteGenerator:
         files["style.css"] = render_css(normalized)
         if normalized["options"]["include_script"]:
             files["script.js"] = SCRIPT
+        files.update(render_images(normalized))
         return files
 
     def validate(self, files: Any, spec: Optional[Dict[str, Any]] = None) -> List[str]:

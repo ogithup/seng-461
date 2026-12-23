@@ -16,8 +16,9 @@ class InvalidModelResponse(ValueError):
 class LLMInterpreter:
     """Adapter for the orchestrator's existing interpreter callable."""
 
-    def __init__(self, complete: Callable[[str], str]):
+    def __init__(self, complete: Callable[[str], str], max_pages: int = 1):
         self._complete = complete
+        self._max_pages = max_pages
 
     def __call__(self, message: str) -> dict:
         response = self._complete(message)
@@ -42,10 +43,14 @@ class LLMInterpreter:
 
         try:
             spec = normalize_spec(result["spec"])
-        except SpecError:
-            raise InvalidModelResponse("Model returned an invalid website specification.") from None
+        except SpecError as exc:
+            raise InvalidModelResponse(
+                "Model returned an invalid website specification: %s" % "; ".join(exc.problems[:5])
+            ) from None
 
-        if [page["slug"] for page in spec["pages"]] != ["index"]:
+        if self._max_pages == 1 and [page["slug"] for page in spec["pages"]] != ["index"]:
             raise InvalidModelResponse("Expected a single index page in the website specification.")
+        if len(spec["pages"]) > self._max_pages:
+            raise InvalidModelResponse("Too many pages in the website specification.")
 
         return spec

@@ -130,6 +130,10 @@ def test_default_reference_generator_creates_tasks_and_actions():
     assert tasks == [
         'Write index.html (blog site "My Blog")',
         'Write about.html (blog site "My Blog")',
+        'Write images/art-1.svg (blog site "My Blog")',
+        'Write images/art-2.svg (blog site "My Blog")',
+        'Write images/art-3.svg (blog site "My Blog")',
+        'Write images/hero.svg (blog site "My Blog")',
         'Write script.js (blog site "My Blog")',
         'Write style.css (blog site "My Blog")',
     ]

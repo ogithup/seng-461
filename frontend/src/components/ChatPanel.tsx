@@ -2,6 +2,14 @@ import { useEffect, useRef } from "react";
 import type { ChatMessage } from "../hooks/useAgentSession";
 import { ChatInput } from "./ChatInput";
 
+/** One-click starting points shown in an empty chat. */
+export const EXAMPLE_PROMPTS = [
+  "Create a cafe website called Mavi Cafe",
+  "Create a portfolio website called Deniz Aras",
+  "Create a landing page for a project planning app called Flowly",
+  "Create a blog called Travel Notes",
+];
+
 interface Props {
   messages: ChatMessage[];
   sending: boolean;
@@ -23,6 +31,16 @@ export function ChatPanel({ messages, sending, onSend, blockedReason, emptyHint 
       <div className="messages" role="log" aria-live="polite">
         {messages.length === 0 && (
           <p className="muted empty">{emptyHint ?? "No messages yet. Tell the agent what to build."}</p>
+        )}
+        {messages.length === 0 && !sending && !blockedReason && (
+          <div className="examples" aria-label="Example requests">
+            <p className="muted examples-title">Try an example</p>
+            {EXAMPLE_PROMPTS.map((text) => (
+              <button key={text} type="button" className="chip" onClick={() => void onSend(text)}>
+                {text}
+              </button>
+            ))}
+          </div>
         )}
         {messages.map((m) => (
           <div key={m.id} className={`bubble ${m.role}`}>

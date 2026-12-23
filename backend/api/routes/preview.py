@@ -7,6 +7,8 @@ from backend.api.dependencies import get_services
 from backend.api.schemas.files import PreviewResponse
 from backend.api.services.container import Services
 
+mimetypes.add_type("image/svg+xml", ".svg")  # not every OS maps it
+
 router = APIRouter(tags=["preview"])
 
 # Generated code is untrusted. `sandbox` gives the page an opaque origin, so scripts in

@@ -110,6 +110,12 @@ export function WorkspacePage({ api, ...options }: { api: AgentApi } & SessionOp
       {!project ? (
         <main className="center">
           <div className="start">
+            <div className="start-hero">
+              <p className="start-title">Describe a website. Get a real one.</p>
+              <p className="start-sub">
+                An AI agent turns your request into a designed, multi-page site you can preview instantly.
+              </p>
+            </div>
             <ProjectForm onCreate={session.createProject} busy={session.creating} />
             <ProjectList
               projects={session.projects}

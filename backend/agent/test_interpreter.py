@@ -52,7 +52,7 @@ def test_explicit_fields_flow_through_real_generator_and_task_reconstruction():
     message = "Create a landing page for Acme; page: Pricing; section: Benefits; primary: #123456; accent: #abcdef; font: serif"
     spec = interpret(message)
     assert spec["title"] == "Acme"
-    assert spec["theme"] == {"primary": "#123456", "accent": "#abcdef", "font": "serif"}
+    assert spec["theme"] == {"primary": "#123456", "accent": "#abcdef", "font": "serif", "motif": "rocket"}
     assert any(page["slug"] == "pricing" for page in spec["pages"])
     assert any(section["heading"] == "Benefits" for section in spec["pages"][0]["sections"])
     generator = WebsiteGenerator()

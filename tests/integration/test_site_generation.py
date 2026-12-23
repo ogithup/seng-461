@@ -30,7 +30,9 @@ def test_blog_request_generates_a_previewable_static_site(make_app):
     assert body["status"] == "completed"
     assert {t["status"] for t in body["tasks"]} == {"succeeded"}
     assert [t["prompt"] for t in body["tasks"]][0].startswith("Write index.html")
-    assert set(files_of(app, pid)) == {"index.html", "about.html", "style.css", "script.js"}
+    assert set(files_of(app, pid)) == {
+        "index.html", "about.html", "style.css", "script.js", "images/hero.svg", "images/art-1.svg", "images/art-2.svg", "images/art-3.svg",
+    }
     assert "Travel Notes" in content_of(app, pid, "index.html")
     assert 'href="about.html"' in content_of(app, pid, "index.html")
 

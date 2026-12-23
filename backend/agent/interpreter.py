@@ -16,9 +16,13 @@ _OTHER_UNSUPPORTED = re.compile(r"\b(?:mobile app|native app|web app|social netw
 _FIELD = re.compile(r"^(pages?|section|primary|accent|font)\s*:\s*(.*)$", re.IGNORECASE)
 
 
+# Every starter site gets pictures: an illustration matching its type (see generator/art.py).
+_DEFAULT_MOTIF = {"blog": "book", "portfolio": "laptop", "landing": "rocket"}
+
+
 def default_spec(site_type: str, title: str) -> dict:
     """Use the generator starter while preserving the Sprint 3 default blog files."""
-    spec = starter_spec(site_type, title)
+    spec = starter_spec(site_type, title, theme={"motif": _DEFAULT_MOTIF[site_type]})
     if site_type == "blog":
         spec["pages"] = [page for page in spec["pages"] if page["slug"] != "archive"]
     return normalize_spec(spec)

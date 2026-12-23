@@ -23,7 +23,9 @@ def test_blog_request_uses_the_website_generator(make_app):
 
     assert body["status"] == "completed"
     assert {t["status"] for t in body["tasks"]} == {"succeeded"}
-    assert files_of(app, pid) == {"index.html", "about.html", "style.css", "script.js"}
+    assert files_of(app, pid) == {
+        "index.html", "about.html", "style.css", "script.js", "images/hero.svg", "images/art-1.svg", "images/art-2.svg", "images/art-3.svg",
+    }
     index = content_of(app, pid, "index.html")
     assert "Travel Notes" in index and "site-blog" in index
 
