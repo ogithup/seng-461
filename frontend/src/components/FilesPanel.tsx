@@ -7,9 +7,9 @@ interface Props {
   mock: boolean;
 }
 
-/** The generated files in the project's workspace; click one to read it. */
+/** The generated files in the project's workspace; click one to read it in the viewer beside the preview. */
 export function FilesPanel({ files, mock }: Props) {
-  const { selected, content } = files;
+  const { selected } = files;
 
   return (
     <section className="card files-panel" aria-label="Generated files">
@@ -37,25 +37,6 @@ export function FilesPanel({ files, mock }: Props) {
       )}
       {files.truncated && <p className="muted">Only the first files are listed.</p>}
 
-      {selected && (
-        <div className="file-viewer">
-          <div className="panel-head">
-            <code>{selected}</code>
-            <button type="button" className="secondary small" onClick={() => files.open(null)}>
-              Close
-            </button>
-          </div>
-          {files.contentError ? (
-            <p className="panel-error">{files.contentError}</p>
-          ) : content ? (
-            <pre aria-label={`Contents of ${selected}`}>
-              <code>{content.content}</code>
-            </pre>
-          ) : (
-            <p className="muted">Loading…</p>
-          )}
-        </div>
-      )}
     </section>
   );
 }
