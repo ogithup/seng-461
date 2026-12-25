@@ -105,7 +105,7 @@ describe("App on the live API client", () => {
 
     const files = region("Generated files");
     await user.click(await within(files).findByRole("button", { name: /index\.html/ }));
-    expect(await within(files).findByLabelText("Contents of index.html")).toHaveTextContent("<title>Home · My Blog</title>");
+    expect(await within(region("File viewer")).findByLabelText("Contents of index.html")).toHaveTextContent("<title>Home · My Blog</title>");
     expect(calls.some((c) => c.path === "/api/files/content?project_id=1&path=index.html")).toBe(true);
 
     const frame = await within(region("Preview")).findByTitle("Website preview");

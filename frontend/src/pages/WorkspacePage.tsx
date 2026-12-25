@@ -1,5 +1,6 @@
 import { ChatPanel } from "../components/ChatPanel";
 import { FilesPanel } from "../components/FilesPanel";
+import { FileViewer } from "../components/FileViewer";
 import { LogsPanel } from "../components/LogsPanel";
 import { PreviewPanel, type PreviewNote } from "../components/PreviewPanel";
 import { ProjectForm } from "../components/ProjectForm";
@@ -142,6 +143,7 @@ export function WorkspacePage({ api, ...options }: { api: AgentApi } & SessionOp
               mock={mock}
               onReload={reload}
             />
+            <FileViewer files={files} />
           </div>
           <div className="col col-side">
             <StatusPanel

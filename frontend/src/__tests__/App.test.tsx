@@ -469,11 +469,15 @@ describe("App — files, preview and log", () => {
 
     const files = region("Generated files");
     await user.click(await within(files).findByRole("button", { name: /index\.html/ }));
-    expect(await within(files).findByLabelText("Contents of index.html")).toHaveTextContent(
+    // The code opens in its own viewer next to the preview, not inside the Files list.
+    const viewer = region("File viewer");
+    expect(within(files).queryByLabelText("Contents of index.html")).not.toBeInTheDocument();
+    expect(await within(viewer).findByLabelText("Contents of index.html")).toHaveTextContent(
       "<title>Home · My Blog</title>",
     );
-    await user.click(within(files).getByRole("button", { name: "Close" }));
-    expect(within(files).queryByLabelText("Contents of index.html")).not.toBeInTheDocument();
+    await user.click(within(viewer).getByRole("button", { name: "Close" }));
+    expect(screen.queryByLabelText("Contents of index.html")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "File viewer" })).not.toBeInTheDocument();
   });
 
   it("explains files that can't be shown instead of showing them", async () => {
@@ -487,10 +491,11 @@ describe("App — files, preview and log", () => {
 
     const files = region("Generated files");
     await user.click(await within(files).findByRole("button", { name: /style\.css/ }));
-    expect(await within(files).findByText("Only text files can be shown here.")).toBeInTheDocument();
+    const viewer = region("File viewer");
+    expect(await within(viewer).findByText("Only text files can be shown here.")).toBeInTheDocument();
     await user.click(within(files).getByRole("button", { name: /about\.html/ }));
-    expect(await within(files).findByText("That file is no longer in the project.")).toBeInTheDocument();
-    expect(within(files).queryByLabelText(/Contents of/)).not.toBeInTheDocument();
+    expect(await within(viewer).findByText("That file is no longer in the project.")).toBeInTheDocument();
+    expect(within(viewer).queryByLabelText(/Contents of/)).not.toBeInTheDocument();
   });
 
   it("goes from an empty preview to a sandboxed frame of the site", async () => {

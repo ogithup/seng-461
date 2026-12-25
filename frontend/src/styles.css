@@ -305,3 +305,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); outline
   .chat-panel { max-height: 60vh; }
   .browser .preview-frame, .preview-placeholder { height: 60vh; min-height: 360px; }
 }
+
+/* Code viewer: opens under the preview (left column) instead of stretching the Files list. */
+.file-viewer-card pre { margin: 0; padding: 0.75rem; border-radius: 8px; background: var(--bg); font-size: 0.82rem; max-height: 70vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-viewer-card h2 { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.file-viewer-card h2 code { font-size: 0.85rem; font-weight: 500; color: var(--muted, #5b6b78); }
